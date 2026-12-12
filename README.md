@@ -2,6 +2,10 @@
 
 A standalone, client-side C++ `.asi` mod for **Tekken 8** (loaded via Ultimate ASI Loader) that restores and plays the game's unused Character Select welcome announcer voice lines automatically when Character Select loads, complete with a real-time Dear ImGui overlay menu, rebindable shortcuts, custom `.pak` audio label support, and in-game update checking.
 
+[![Tekken 8 Welcome Announcer Showcase](assets/preview.png)](https://www.youtube.com/watch?v=pYJt6tJa_kw)
+
+*▶ Click the preview above or the hyperlink [here to watch the full showcase video on YouTube](https://www.youtube.com/watch?v=pYJt6tJa_kw).*
+
 ## Features
 
 All options can be configured live in-game without restarting or requiring UE4SS.
