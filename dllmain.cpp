@@ -48,7 +48,7 @@
 // ------------------------- Mod Metadata -------------------------
 
 static constexpr const char* kModName = "Tekken 8 Welcome Announcer";
-static constexpr const char* kModVersion = "1.0.0"; // Update this for each release
+static constexpr const char* kModVersion = "1.0.1"; // Update this for each release
 static constexpr bool kIsTestBuild = false;          // Set to true for internal test builds, false for public release
 static constexpr const char* kDefaultUpdateApiUrl = "https://api.github.com/repos/corkgp/TK8-WelcomeAnnouncer-ASI/releases/latest";
 static constexpr const char* kDefaultReleasePageUrl = "https://github.com/corkgp/TK8-WelcomeAnnouncer-ASI/releases/latest";
@@ -1670,6 +1670,17 @@ static SDK::UClass* g_mainMenuClass = nullptr;
 static SDK::UClass* g_akEventClass = nullptr;
 static SDK::UClass* g_charSelectCamClass = nullptr;
 static SDK::UClass* g_soundPosActorClass = nullptr;
+static SDK::UObject* g_kismetSysLibCDO = nullptr;
+static SDK::UObject* g_polarisSoundLibCDO = nullptr;
+static SDK::UObject* g_akGameplayStaticsCDO = nullptr;
+static SDK::UFunction* g_fnMakeSoftObjectPath = nullptr;
+static SDK::UFunction* g_fnConvSoftObjPathToRef = nullptr;
+static SDK::UFunction* g_fnLoadAssetBlocking = nullptr;
+static SDK::UFunction* g_fnAkLoadData = nullptr;
+static SDK::UFunction* g_fnKeyOnSoundFromActor = nullptr;
+static SDK::UFunction* g_fnKeyOffSound = nullptr;
+static SDK::UFunction* g_fnAkPostEventAtLoc = nullptr;
+static SDK::UFunction* g_fnWidgetGetOwningPlayer = nullptr;
 
 static bool g_gobjectsMatchedStatic = false;
 static std::atomic<bool> g_resolverReady{ false };
@@ -1907,7 +1918,11 @@ static bool ObjNameEquals(const SDK::UObject* obj, const char(&literal)[N]) {
 static bool HasMissingRuntimeRefs() {
     return !g_userWidgetClass || !g_charSelectClass || !g_sideSelectClass ||
         !g_stageSelectClass || !g_mainMenuClass || !g_akEventClass ||
-        !g_charSelectCamClass || !g_soundPosActorClass;
+        !g_charSelectCamClass || !g_soundPosActorClass ||
+        !g_kismetSysLibCDO || !g_polarisSoundLibCDO || !g_akGameplayStaticsCDO ||
+        !g_fnMakeSoftObjectPath || !g_fnConvSoftObjPathToRef || !g_fnLoadAssetBlocking ||
+        !g_fnAkLoadData || !g_fnKeyOnSoundFromActor || !g_fnKeyOffSound ||
+        !g_fnAkPostEventAtLoc || !g_fnWidgetGetOwningPlayer;
 }
 
 static void RefreshMissingRuntimeRefs() {
@@ -1944,6 +1959,47 @@ static void RefreshMissingRuntimeRefs() {
                 g_soundPosActorClass = static_cast<SDK::UClass*>(obj);
             }
         }
+        else if (IsLikelyValidUObjectPtr(obj->Outer) && ObjNameEquals(obj->Class, "Function")) {
+            if (ObjNameEquals(obj->Outer, "KismetSystemLibrary")) {
+                if (!g_fnMakeSoftObjectPath && ObjNameEquals(obj, "MakeSoftObjectPath")) {
+                    g_fnMakeSoftObjectPath = static_cast<SDK::UFunction*>(obj);
+                }
+                else if (!g_fnConvSoftObjPathToRef && ObjNameEquals(obj, "Conv_SoftObjPathToSoftObjRef")) {
+                    g_fnConvSoftObjPathToRef = static_cast<SDK::UFunction*>(obj);
+                }
+                else if (!g_fnLoadAssetBlocking && ObjNameEquals(obj, "LoadAsset_Blocking")) {
+                    g_fnLoadAssetBlocking = static_cast<SDK::UFunction*>(obj);
+                }
+            }
+            else if (ObjNameEquals(obj->Outer, "PolarisSoundBlueprintFunctionLibrary")) {
+                if (!g_fnKeyOnSoundFromActor && ObjNameEquals(obj, "KeyOnSoundFromActor")) {
+                    g_fnKeyOnSoundFromActor = static_cast<SDK::UFunction*>(obj);
+                }
+                else if (!g_fnKeyOffSound && ObjNameEquals(obj, "KeyOffSound")) {
+                    g_fnKeyOffSound = static_cast<SDK::UFunction*>(obj);
+                }
+            }
+            else if (!g_fnAkLoadData && ObjNameEquals(obj, "LoadData") && ObjNameEquals(obj->Outer, "AkAudioType")) {
+                g_fnAkLoadData = static_cast<SDK::UFunction*>(obj);
+            }
+            else if (!g_fnAkPostEventAtLoc && ObjNameEquals(obj, "PostEventAtLocation") && ObjNameEquals(obj->Outer, "AkGameplayStatics")) {
+                g_fnAkPostEventAtLoc = static_cast<SDK::UFunction*>(obj);
+            }
+            else if (!g_fnWidgetGetOwningPlayer && ObjNameEquals(obj, "GetOwningPlayer") && ObjNameEquals(obj->Outer, "Widget")) {
+                g_fnWidgetGetOwningPlayer = static_cast<SDK::UFunction*>(obj);
+            }
+        }
+        else if (obj->IsDefaultObject()) {
+            if (!g_kismetSysLibCDO && ObjNameEquals(obj->Class, "KismetSystemLibrary")) {
+                g_kismetSysLibCDO = obj;
+            }
+            else if (!g_polarisSoundLibCDO && ObjNameEquals(obj->Class, "PolarisSoundBlueprintFunctionLibrary")) {
+                g_polarisSoundLibCDO = obj;
+            }
+            else if (!g_akGameplayStaticsCDO && ObjNameEquals(obj->Class, "AkGameplayStatics")) {
+                g_akGameplayStaticsCDO = obj;
+            }
+        }
 
         if (!HasMissingRuntimeRefs()) break;
     }
@@ -1970,6 +2026,17 @@ static bool ResolveUnrealRuntime(void** outProcessEventAddr) {
     g_akEventClass = nullptr;
     g_charSelectCamClass = nullptr;
     g_soundPosActorClass = nullptr;
+    g_kismetSysLibCDO = nullptr;
+    g_polarisSoundLibCDO = nullptr;
+    g_akGameplayStaticsCDO = nullptr;
+    g_fnMakeSoftObjectPath = nullptr;
+    g_fnConvSoftObjPathToRef = nullptr;
+    g_fnLoadAssetBlocking = nullptr;
+    g_fnAkLoadData = nullptr;
+    g_fnKeyOnSoundFromActor = nullptr;
+    g_fnKeyOffSound = nullptr;
+    g_fnAkPostEventAtLoc = nullptr;
+    g_fnWidgetGetOwningPlayer = nullptr;
 
     RefreshMissingRuntimeRefs();
 
@@ -2295,19 +2362,113 @@ namespace AudioDetail {
         return true;
     }
 
+    // Resolves the live UWorld* from a widget/actor without relying on static SDK::Offsets::GWorld
+    SDK::UWorld* ResolveWorldFromObject(SDK::UObject* obj) {
+        auto walkForWorld = [](SDK::UObject* start) -> SDK::UWorld* {
+            SDK::UObject* cur = start;
+            for (int depth = 0; depth < 8 && IsLikelyValidUObjectPtr(cur); ++depth) {
+                if (IsLikelyValidUObjectPtr(cur->Class) && ObjNameEquals(cur->Class, "World"))
+                    return static_cast<SDK::UWorld*>(cur);
+                cur = cur->Outer;
+            }
+            return nullptr;
+            };
+
+        if (IsLikelyValidUObjectPtr(obj)) {
+            if (SDK::UWorld* w = walkForWorld(obj))
+                return w;
+
+            if (oProcessEvent && g_fnWidgetGetOwningPlayer && g_userWidgetClass &&
+                IsLikelyValidUObjectPtr(obj->Class) && obj->IsA(g_userWidgetClass)) {
+                struct GetOwningPlayerParams {
+                    SDK::UObject* ReturnValue;
+                    uint8_t ExtraPad[0x18]{};
+                } params{};
+                oProcessEvent(obj, g_fnWidgetGetOwningPlayer, &params);
+                if (SDK::UWorld* w = walkForWorld(params.ReturnValue))
+                    return w;
+            }
+        }
+
+        if (g_gobjectsMatchedStatic)
+            return SDK::UWorld::GetWorld();
+        return nullptr;
+    }
+
     // Verifies the cached UAkAudioEvent* has not been swept by UE Garbage Collection
     bool IsValidCachedEvent(const CachedAudioAsset& cached) {
         if (!IsValidLiveObject(static_cast<SDK::UObject*>(cached.ptr), cached.internalIndex))
             return false;
-        SDK::UClass* akEventClass = g_akEventClass ? g_akEventClass : SDK::UAkAudioEvent::StaticClass();
-        return akEventClass && cached.ptr->IsA(akEventClass);
+        return g_akEventClass && cached.ptr->IsA(g_akEventClass);
+    }
+
+    void CallAkLoadData(SDK::UAkAudioEvent* akEvent) {
+        if (!IsLikelyValidUObjectPtr(akEvent) || !g_fnAkLoadData || !oProcessEvent)
+            return;
+        uint8_t emptyParams[0x20]{};
+        oProcessEvent(akEvent, g_fnAkLoadData, emptyParams);
+    }
+
+    int32_t CallKeyOnSoundFromActor(SDK::UAkAudioEvent* ev, int32_t noMultiPlayFrame, SDK::AActor* actor) {
+        if (!IsLikelyValidUObjectPtr(ev) || !g_polarisSoundLibCDO || !g_fnKeyOnSoundFromActor || !oProcessEvent)
+            return 0;
+        struct KeyOnSoundFromActorParams {
+            SDK::UAkAudioEvent* Event;
+            int32_t NoMultiPlayFrame;
+            uint8_t Pad_C[4];
+            SDK::AActor* SrcActor;
+            int32_t ReturnValue;
+            uint8_t ExtraPad[0x1C]{};
+        } params{};
+        params.Event = ev;
+        params.NoMultiPlayFrame = noMultiPlayFrame;
+        params.SrcActor = actor;
+        oProcessEvent(g_polarisSoundLibCDO, g_fnKeyOnSoundFromActor, &params);
+        return params.ReturnValue;
+    }
+
+    void CallKeyOffSound(int32_t playSoundId, int32_t durationMs) {
+        if (playSoundId <= 0 || !g_polarisSoundLibCDO || !g_fnKeyOffSound || !oProcessEvent)
+            return;
+        struct KeyOffSoundParams {
+            int32_t PlaySoundId;
+            int32_t DurationMs;
+            uint8_t ExtraPad[0x18]{};
+        } params{};
+        params.PlaySoundId = playSoundId;
+        params.DurationMs = durationMs;
+        oProcessEvent(g_polarisSoundLibCDO, g_fnKeyOffSound, &params);
+    }
+
+    int32_t CallAkPostEventAtLocation(SDK::UAkAudioEvent* ev, SDK::UObject* worldContext) {
+        if (!IsLikelyValidUObjectPtr(ev) || !IsLikelyValidUObjectPtr(worldContext) ||
+            !g_akGameplayStaticsCDO || !g_fnAkPostEventAtLoc || !oProcessEvent)
+            return 0;
+        struct PostEventAtLocationParams {
+            SDK::UAkAudioEvent* AkEvent;
+            SDK::FVector Location;
+            SDK::FRotator Orientation;
+            SDK::FString EventName;
+            SDK::UObject* WorldContextObject;
+            int32_t ReturnValue;
+            uint8_t ExtraPad[0x1C]{};
+        } params{};
+        params.AkEvent = ev;
+        params.WorldContextObject = worldContext;
+        oProcessEvent(g_akGameplayStaticsCDO, g_fnAkPostEventAtLoc, &params);
+        return params.ReturnValue;
     }
 
     // Loads an unreferenced UAkAudioEvent on the Game Thread and loads its Wwise bank/media
     SDK::UAkAudioEvent* LoadOrGetEvent(CachedAudioAsset& slot, const wchar_t* objectPath) {
+        if (!oProcessEvent)
+            return nullptr;
+        if (HasMissingRuntimeRefs())
+            RefreshMissingRuntimeRefs();
+
         if (IsValidCachedEvent(slot)) {
             if (!slot.dataLoaded) {
-                slot.ptr->LoadData();
+                CallAkLoadData(slot.ptr);
                 slot.dataLoaded = true;
             }
             return slot.ptr;
@@ -2315,19 +2476,42 @@ namespace AudioDetail {
 
         slot = {};
 
-        SDK::FString pathStr(objectPath);
-        SDK::FSoftObjectPath softPath = SDK::UKismetSystemLibrary::MakeSoftObjectPath(pathStr);
-        auto softRef = SDK::UKismetSystemLibrary::Conv_SoftObjPathToSoftObjRef(softPath);
-        SDK::UObject* loaded = SDK::UKismetSystemLibrary::LoadAsset_Blocking(softRef);
+        if (!g_kismetSysLibCDO || !g_fnMakeSoftObjectPath || !g_fnConvSoftObjPathToRef || !g_fnLoadAssetBlocking)
+            return nullptr;
+
+        struct MakeSoftObjectPathParams {
+            SDK::FString PathString;
+            SDK::FSoftObjectPath ReturnValue;
+            uint8_t ExtraPad[0x20]{};
+        } makeParams{};
+        makeParams.PathString = SDK::FString(objectPath);
+        oProcessEvent(g_kismetSysLibCDO, g_fnMakeSoftObjectPath, &makeParams);
+
+        struct ConvSoftObjPathParams {
+            SDK::FSoftObjectPath SoftObjectPath;
+            SDK::TSoftObjectPtr<SDK::UObject> ReturnValue;
+            uint8_t ExtraPad[0x20]{};
+        } convParams{};
+        convParams.SoftObjectPath = makeParams.ReturnValue;
+        oProcessEvent(g_kismetSysLibCDO, g_fnConvSoftObjPathToRef, &convParams);
+
+        struct LoadAssetBlockingParams {
+            SDK::TSoftObjectPtr<SDK::UObject> Asset;
+            SDK::UObject* ReturnValue;
+            uint8_t ExtraPad[0x20]{};
+        } loadParams{};
+        loadParams.Asset = convParams.ReturnValue;
+        oProcessEvent(g_kismetSysLibCDO, g_fnLoadAssetBlocking, &loadParams);
+
+        SDK::UObject* loaded = loadParams.ReturnValue;
         if (!IsLikelyValidUObjectPtr(loaded))
             return nullptr;
 
-        SDK::UClass* akEventClass = g_akEventClass ? g_akEventClass : SDK::UAkAudioEvent::StaticClass();
-        if (!akEventClass || !loaded->IsA(akEventClass))
+        if (!g_akEventClass || !loaded->IsA(g_akEventClass))
             return nullptr;
 
         auto* akEvent = static_cast<SDK::UAkAudioEvent*>(loaded);
-        akEvent->LoadData();
+        CallAkLoadData(akEvent);
 
         slot.ptr = akEvent;
         slot.internalIndex = akEvent->Index;
@@ -2341,8 +2525,8 @@ namespace AudioDetail {
         if (!g_gobjects)
             return nullptr;
 
-        SDK::UClass* camClass = g_charSelectCamClass ? g_charSelectCamClass : SDK::APolarisCharacterSelectCameraActor::StaticClass();
-        SDK::UClass* posClass = g_soundPosActorClass ? g_soundPosActorClass : SDK::APolarisSoundPositionActor::StaticClass();
+        SDK::UClass* camClass = g_charSelectCamClass;
+        SDK::UClass* posClass = g_soundPosActorClass;
         SDK::AActor* soundPosActor = nullptr;
 
         const int32_t count = g_gobjects->Num();
@@ -2364,7 +2548,7 @@ namespace AudioDetail {
 
     void StopCurrentAudioGameThread() {
         if (g_lastPlayingId > 0) {
-            SDK::UPolarisSoundBlueprintFunctionLibrary::KeyOffSound(g_lastPlayingId, 80);
+            CallKeyOffSound(g_lastPlayingId, 80);
             g_lastPlayingId = 0;
         }
     }
@@ -2396,25 +2580,22 @@ namespace AudioDetail {
         int32_t playingId = 0;
 
         // Tier 1: Polaris native 2D system sound wrapper (null actor)
-        playingId = SDK::UPolarisSoundBlueprintFunctionLibrary::KeyOnSoundFromActor(ev, 0, nullptr);
+        playingId = CallKeyOnSoundFromActor(ev, 0, nullptr);
         if (playingId <= 0) {
             // Tier 2: Polaris native wrapper with a live Character Select / SoundPosition actor
             SDK::AActor* actor = FindFallbackSceneActor();
             if (actor)
-                playingId = SDK::UPolarisSoundBlueprintFunctionLibrary::KeyOnSoundFromActor(ev, 0, actor);
+                playingId = CallKeyOnSoundFromActor(ev, 0, actor);
         }
 
         if (playingId <= 0) {
-            // Tier 3: Direct Wwise PostEventAtLocation using UWorld as WorldContextObject
-            SDK::UWorld* world = SDK::UWorld::GetWorld();
+            // Tier 3: Direct Wwise PostEventAtLocation using a live UWorld as WorldContextObject
+            SDK::UObject* worldHint = IsValidLiveObject(g_lastCharSelectObj, g_lastCharSelectIndex)
+                ? g_lastCharSelectObj
+                : static_cast<SDK::UObject*>(FindFallbackSceneActor());
+            SDK::UWorld* world = ResolveWorldFromObject(worldHint);
             if (world) {
-                playingId = SDK::UAkGameplayStatics::PostEventAtLocation(
-                    ev,
-                    SDK::FVector{},
-                    SDK::FRotator{},
-                    SDK::FString{},
-                    world
-                );
+                playingId = CallAkPostEventAtLocation(ev, world);
             }
         }
 
@@ -2543,7 +2724,7 @@ namespace AudioDetail {
             return;
         }
 
-        SDK::UWorld* currentWorld = SDK::UWorld::GetWorld();
+        SDK::UWorld* currentWorld = ResolveWorldFromObject(sideSelectObj);
         if (IsSameActiveSession(currentWorld)) {
             g_backedOutToSideSelect = true;
             g_charSelectActive = false;
@@ -2568,11 +2749,14 @@ namespace AudioDetail {
 
     // Handles confirming a side on Side Select (including fast confirm if Side Select entry was missed)
     void HandleSideSelectDecided(ULONGLONG nowMs) {
+        SDK::UObject* worldHint = IsValidLiveObject(g_lastCharSelectObj, g_lastCharSelectIndex)
+            ? g_lastCharSelectObj
+            : (IsValidLiveObject(g_lastSideSelectObj, g_lastSideSelectIndex) ? g_lastSideSelectObj : nullptr);
         const bool missedSideEntry =
             !g_inSideSelect &&
             g_charSelectActive &&
             (nowMs - g_lastSideDecideMs >= 1000) &&
-            IsSameActiveSession(SDK::UWorld::GetWorld());
+            IsSameActiveSession(ResolveWorldFromObject(worldHint));
 
         if (missedSideEntry) {
             g_backedOutToSideSelect = true;
@@ -2609,7 +2793,7 @@ namespace AudioDetail {
             g_returningFromMatch = false;
             g_charSelectActive = true;
             g_playedInCurrentSession = true;
-            if (SDK::UWorld* w = SDK::UWorld::GetWorld()) g_sessionWorld = w;
+            if (SDK::UWorld* w = ResolveWorldFromObject(charSelectObj)) g_sessionWorld = w;
             g_lastCharSelectObj = charSelectObj;
             g_lastCharSelectIndex = charSelectObj->Index;
 
@@ -2619,7 +2803,7 @@ namespace AudioDetail {
             return;
         }
 
-        SDK::UWorld* currentWorld = SDK::UWorld::GetWorld();
+        SDK::UWorld* currentWorld = ResolveWorldFromObject(charSelectObj);
         const bool sameSession = IsSameActiveSession(currentWorld);
 
         // Player backed out of Character Select to Side Select and re-entered Character Select
@@ -2821,7 +3005,7 @@ namespace AudioDetail {
                         g_returningFromMatch = false;
                         g_inStageSelect = true;
                         g_playedInCurrentSession = true;
-                        if (SDK::UWorld* w = SDK::UWorld::GetWorld()) g_sessionWorld = w;
+                        if (SDK::UWorld* w = ResolveWorldFromObject(object)) g_sessionWorld = w;
                     }
                     if (g_inStageSelect && !g_stageDecided)
                         HandleCharSelectEntered(object, GetTickCount64());
